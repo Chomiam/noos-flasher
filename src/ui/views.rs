@@ -144,7 +144,7 @@ pub fn flash_view(app: &NoosFlasherApp) -> Element<'_, Message> {
     } else if app.drives.is_empty() {
         drive_section = drive_section.add(
             settings::item::builder("Aucune clé USB détectée")
-                .description("Branchez une clé USB puis cliquez sur Actualiser")
+                .description("Branchez une clé USB — elle sera détectée automatiquement")
                 .control(refresh_btn),
         );
     } else {

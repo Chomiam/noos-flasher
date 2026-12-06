@@ -2,9 +2,10 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use cosmic::app::{ContextDrawer, Core, Task};
-use cosmic::iced::{Event, Subscription, clipboard, event, stream, window};
+use cosmic::iced::{Event, Subscription, clipboard, event, stream, time, window};
 use cosmic::widget::{self, about::About, segmented_button, toaster};
 use cosmic::{Action, Application, ApplicationExt, Element};
 
@@ -81,7 +82,11 @@ pub enum Message {
 
     // Drives
     RefreshDrives,
-    DrivesLoaded(Result<Vec<RemovableDrive>, String>),
+    PollDrives,
+    DrivesLoaded {
+        result: Result<Vec<RemovableDrive>, String>,
+        silent: bool,
+    },
     SelectDrive(usize),
 
     // ISO / IMG
@@ -281,14 +286,19 @@ impl NoosFlasherApp {
         })
     }
 
-    fn refresh_drives_task(&mut self) -> Task<Message> {
-        self.is_loading_drives = true;
-        cosmic::task::future(async {
+    fn refresh_drives_task(&mut self, silent: bool) -> Task<Message> {
+        if !silent {
+            self.is_loading_drives = true;
+        }
+        cosmic::task::future(async move {
             let res = tokio::task::spawn_blocking(drive::list_removable_drives)
                 .await
                 .map_err(|e| format!("Erreur d'énumération : {e}"))
                 .and_then(|r| r.map_err(|e| e.to_string()));
-            Action::App(Message::DrivesLoaded(res))
+            Action::App(Message::DrivesLoaded {
+                result: res,
+                silent,
+            })
         })
     }
 }
@@ -392,7 +402,7 @@ impl Application for NoosFlasherApp {
             "Noos Flasher prêt. Sélectionnez une image disque et une clé USB.",
         );
 
-        let mut tasks = vec![app.refresh_drives_task()];
+        let mut tasks = vec![app.refresh_drives_task(false)];
         if let Some(id) = app.core.main_window_id() {
             tasks.push(app.set_window_title("Noos Flasher".to_string(), id));
         }
@@ -463,12 +473,19 @@ impl Application for NoosFlasherApp {
     }
 
     fn subscription(&self) -> Subscription<Self::Message> {
-        event::listen_with(|evt, _status, _id| match evt {
+        let file_drop = event::listen_with(|evt, _status, _id| match evt {
             Event::Window(window::Event::FileDropped(paths)) => {
                 paths.into_iter().next().map(Message::FileDropped)
             }
             _ => None,
-        })
+        });
+
+        if self.is_flashing {
+            file_drop
+        } else {
+            let usb_poll = time::every(Duration::from_secs(2)).map(|_| Message::PollDrives);
+            Subscription::batch([file_drop, usb_poll])
+        }
     }
 
     fn on_escape(&mut self) -> Task<Self::Message> {
@@ -527,13 +544,39 @@ impl Application for NoosFlasherApp {
                 if self.is_flashing {
                     return Task::none();
                 }
-                self.refresh_drives_task()
+                self.refresh_drives_task(false)
             }
 
-            Message::DrivesLoaded(result) => {
-                self.is_loading_drives = false;
+            Message::PollDrives => {
+                if self.is_flashing || self.is_loading_drives {
+                    return Task::none();
+                }
+                self.refresh_drives_task(true)
+            }
+
+            Message::DrivesLoaded { result, silent } => {
+                if !silent {
+                    self.is_loading_drives = false;
+                }
                 match result {
                     Ok(drives) => {
+                        let same_list = drives.len() == self.drives.len()
+                            && drives.iter().zip(self.drives.iter()).all(|(a, b)| {
+                                a.path == b.path
+                                    && a.size_bytes == b.size_bytes
+                                    && a.mountpoint_display == b.mountpoint_display
+                            });
+                        if silent && same_list {
+                            return Task::none();
+                        }
+
+                        let prev_paths: HashSet<String> =
+                            self.drives.iter().map(|d| d.path.clone()).collect();
+                        let newly_plugged: Option<String> = drives
+                            .iter()
+                            .find(|d| !prev_paths.contains(&d.path))
+                            .map(|d| format!("{} {} ({})", d.vendor, d.model, d.size_formatted));
+
                         let prev_path = self.selected_drive().map(|d| d.path.clone());
                         self.drive_labels = drives
                             .iter()
@@ -549,17 +592,38 @@ impl Application for NoosFlasherApp {
                             .or_else(|| (!drives.is_empty()).then_some(0));
                         let count = drives.len();
                         self.drives = drives;
-                        self.push_log(
-                            LogLevel::Info,
-                            if count == 0 {
-                                "Aucune clé USB amovible détectée.".to_string()
-                            } else {
-                                format!("{count} périphérique(s) USB amovible(s) détecté(s).")
-                            },
-                        );
-                        Task::none()
+
+                        if silent {
+                            if let Some(desc) = newly_plugged {
+                                let msg = format!("Clé USB détectée : {desc}");
+                                self.push_log(LogLevel::Info, msg.clone());
+                                return self.push_toast(msg);
+                            }
+                            self.push_log(
+                                LogLevel::Info,
+                                if count == 0 {
+                                    "Clé USB débranchée.".to_string()
+                                } else {
+                                    format!("Liste USB mise à jour ({count} périphérique(s)).")
+                                },
+                            );
+                            Task::none()
+                        } else {
+                            self.push_log(
+                                LogLevel::Info,
+                                if count == 0 {
+                                    "Aucune clé USB amovible détectée.".to_string()
+                                } else {
+                                    format!("{count} périphérique(s) USB amovible(s) détecté(s).")
+                                },
+                            );
+                            Task::none()
+                        }
                     }
                     Err(err) => {
+                        if silent {
+                            return Task::none();
+                        }
                         self.drives.clear();
                         self.drive_labels.clear();
                         self.selected_drive_idx = None;
@@ -910,7 +974,7 @@ impl Application for NoosFlasherApp {
                         self.push_toast(format!("Échec : {err}"))
                     }
                 };
-                Task::batch([toast_task, self.refresh_drives_task()])
+                Task::batch([toast_task, self.refresh_drives_task(false)])
             }
 
             Message::CancelFlash => {
