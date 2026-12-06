@@ -396,6 +396,12 @@ impl Application for NoosFlasherApp {
             logs: Vec::new(),
         };
 
+        if !super::is_cosmic_desktop() {
+            app.core.window.show_close = false;
+            app.core.window.show_maximize = false;
+            app.core.window.show_minimize = false;
+        }
+
         app.set_header_title("Noos Flasher".to_string());
         app.push_log(
             LogLevel::Info,
