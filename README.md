@@ -30,7 +30,8 @@ Que vous prépariez une distribution Linux, une image disque `.img` ou un instal
 
 - **Interface native Iced / libcosmic** — 100 % Rust, rendu fluide et léger, thèmes clair/sombre automatiques, sans WebView ni dépendance GTK.
 - **Interface épurée et progressive** — les options de partitionnement/formatage et le **Debloat Studio** n'apparaissent que lorsqu'une véritable ISO Windows est détectée.
-- **Glisser-déposer & détection intelligente** — glissez une ISO Linux hybride, une image `.img` ou une ISO Windows UEFI directement dans la fenêtre.
+- **Glisser-déposer & détection continue** — glissez une ISO Linux hybride, une image `.img` ou une ISO Windows UEFI directement dans la fenêtre ; les clés USB branchées/débranchées sont détectées automatiquement en temps réel.
+- **Vérification automatique des mises à jour** — détecte les nouvelles versions sur GitHub au démarrage (et à la demande dans *À propos*) avec lien de téléchargement direct vers l'AppImage ou le `.exe`.
 - **Windows 11 simplifié** — contournement des vérifications TPM 2.0, Secure Boot, CPU, RAM et stockage, avec compte administrateur local préconfiguré (`BypassNRO`).
 - **Debloat Studio intégré** — 22 optimisations classées par catégorie, profils rapides (*Recommandé*, *Tout*, *Minimal*, *Aucun*) et aperçu/copie des scripts `autounattend.xml` et PowerShell générés.
 - **Sécurité par conception** — les disques internes, NVMe et partitions système sont exclus automatiquement ; sur Linux l'écriture est isolée dans un worker privilégié via Polkit (`pkexec`), sur Windows l'exécutable embarque un manifeste UAC (`requireAdministrator`).
@@ -62,24 +63,16 @@ Que vous prépariez une distribution Linux, une image disque `.img` ou un instal
 
 ## Téléchargement
 
-### Arch Linux
-
-```bash
-yay -S noos-flasher
-```
-
-### Windows, Debian, Ubuntu, Pop!_OS, Fedora, openSUSE et autres distributions
-
 Choisissez le format adapté à votre système depuis la page des releases :
 
-| Système | Format recommandé |
+| Système | Format |
 | --- | --- |
+| Linux (x86_64) | [AppImage universelle](https://github.com/Chomiam/noos-flasher/releases/latest) |
 | Windows 10 / 11 (x86_64) | [Exécutable portable `.exe`](https://github.com/Chomiam/noos-flasher/releases/latest) |
-| Debian / Ubuntu / Pop!_OS / Mint | [Paquet `.deb`](https://github.com/Chomiam/noos-flasher/releases/latest) |
-| Fedora / RHEL / openSUSE | [Paquet `.rpm`](https://github.com/Chomiam/noos-flasher/releases/latest) |
-| Autres distributions Linux | [AppImage](https://github.com/Chomiam/noos-flasher/releases/latest) |
 
 > **Windows** : `noos-flasher-x86_64-windows.exe` est un exécutable portable autonome (aucune dépendance externe : montage ISO, formatage et découpage `dism.exe` sont natifs). Une demande d'élévation UAC est affichée au lancement pour autoriser l'accès direct aux clés USB.
+
+> **Arch Linux (AUR)** : également installable via `yay -S noos-flasher`.
 
 <p align="center">
   <a href="https://github.com/Chomiam/noos-flasher/releases/latest">

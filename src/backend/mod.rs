@@ -8,6 +8,7 @@ pub mod drive;
 #[cfg(target_os = "windows")]
 pub mod drive_windows;
 pub mod error;
+pub mod updater;
 pub mod writer;
 #[cfg(target_os = "windows")]
 pub mod writer_windows;

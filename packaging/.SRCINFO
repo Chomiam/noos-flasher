@@ -1,6 +1,6 @@
 pkgbase = noos-flasher
 	pkgdesc = Créateur de clés USB bootables Linux (DD) & Windows 10/11 UEFI avec Debloat Studio (Rust + Iced / libcosmic)
-	pkgver = 0.3.0
+	pkgver = 0.3.1
 	pkgrel = 1
 	url = https://github.com/Chomiam/noos-flasher
 	arch = x86_64
@@ -25,7 +25,7 @@ pkgbase = noos-flasher
 	provides = noos-win-installer
 	conflicts = noos-win-installer
 	replaces = noos-win-installer
-	source = noos-flasher-0.3.0.tar.gz::https://github.com/Chomiam/noos-flasher/archive/refs/tags/v0.3.0.tar.gz
+	source = noos-flasher-0.3.1.tar.gz::https://github.com/Chomiam/noos-flasher/archive/refs/tags/v0.3.1.tar.gz
 	sha256sums = SKIP
 
 pkgname = noos-flasher

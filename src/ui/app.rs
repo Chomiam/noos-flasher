@@ -11,6 +11,7 @@ use cosmic::{Action, Application, ApplicationExt, Element};
 
 use crate::backend::debloat::{self, DebloatFeatureDescriptor, WindowsCustomConfig};
 use crate::backend::drive::{self, RemovableDrive};
+use crate::backend::updater::{self, UpdateInfo};
 use crate::backend::writer::{
     self, FileSystemType, FlashJobConfig, FlashMode, FlashProgressEvent, IsoInspection,
     PartitionScheme,
@@ -130,6 +131,14 @@ pub enum Message {
     CopyLogs,
     ClearLogs,
     CloseToast(toaster::ToastId),
+
+    // Updates
+    CheckUpdates,
+    UpdateChecked {
+        result: Result<Option<UpdateInfo>, String>,
+        silent: bool,
+    },
+    DismissUpdateBanner,
 }
 
 pub struct NoosFlasherApp {
@@ -181,6 +190,11 @@ pub struct NoosFlasherApp {
 
     // Logs
     pub logs: Vec<LogEntry>,
+
+    // Updates
+    pub available_update: Option<UpdateInfo>,
+    pub update_banner_dismissed: bool,
+    pub is_checking_update: bool,
 }
 
 impl NoosFlasherApp {
@@ -283,6 +297,14 @@ impl NoosFlasherApp {
                 .map_err(|e| format!("Erreur interne d'analyse : {e}"))
                 .and_then(|r| r.map_err(|e| e.to_string()));
             Action::App(Message::IsoInspected(res))
+        })
+    }
+
+    fn check_updates_task(&mut self, silent: bool) -> Task<Message> {
+        self.is_checking_update = true;
+        cosmic::task::future(async move {
+            let result = updater::check_for_update().await;
+            Action::App(Message::UpdateChecked { result, silent })
         })
     }
 
@@ -394,6 +416,9 @@ impl Application for NoosFlasherApp {
             total_bytes: 0,
             cancel_flag: Arc::new(AtomicBool::new(false)),
             logs: Vec::new(),
+            available_update: None,
+            update_banner_dismissed: false,
+            is_checking_update: false,
         };
 
         if !super::is_cosmic_desktop() {
@@ -408,7 +433,7 @@ impl Application for NoosFlasherApp {
             "Noos Flasher prêt. Sélectionnez une image disque et une clé USB.",
         );
 
-        let mut tasks = vec![app.refresh_drives_task(false)];
+        let mut tasks = vec![app.refresh_drives_task(false), app.check_updates_task(true)];
         if let Some(id) = app.core.main_window_id() {
             tasks.push(app.set_window_title("Noos Flasher".to_string(), id));
         }
@@ -456,12 +481,22 @@ impl Application for NoosFlasherApp {
         }
 
         Some(match self.context_page {
-            ContextPage::About => cosmic::app::context_drawer::about(
-                &self.about,
-                |url| Message::OpenUrl(url.to_string()),
-                Message::CloseContextDrawer,
-            )
-            .title("À propos"),
+            ContextPage::About => {
+                let update_btn = widget::button::standard(if self.is_checking_update {
+                    "Vérification…"
+                } else {
+                    "Vérifier les mises à jour"
+                })
+                .on_press_maybe((!self.is_checking_update).then_some(Message::CheckUpdates));
+
+                cosmic::app::context_drawer::about(
+                    &self.about,
+                    |url| Message::OpenUrl(url.to_string()),
+                    Message::CloseContextDrawer,
+                )
+                .title("À propos")
+                .footer(update_btn)
+            }
             ContextPage::Logs => views::logs_drawer(self),
         })
     }
@@ -1019,6 +1054,54 @@ impl Application for NoosFlasherApp {
 
             Message::CloseToast(id) => {
                 self.toasts.remove(id);
+                Task::none()
+            }
+
+            Message::CheckUpdates => {
+                if self.is_checking_update {
+                    return Task::none();
+                }
+                self.check_updates_task(false)
+            }
+
+            Message::UpdateChecked { result, silent } => {
+                self.is_checking_update = false;
+                match result {
+                    Ok(Some(info)) => {
+                        let ver = info.version.clone();
+                        self.available_update = Some(info);
+                        self.update_banner_dismissed = false;
+                        self.push_log(LogLevel::Info, format!("Mise à jour disponible : {ver}."));
+                        self.push_toast(format!("Nouvelle version disponible : {ver}"))
+                    }
+                    Ok(None) => {
+                        if silent {
+                            Task::none()
+                        } else {
+                            self.push_toast(format!(
+                                "Noos Flasher v{} est déjà à jour.",
+                                env!("CARGO_PKG_VERSION")
+                            ))
+                        }
+                    }
+                    Err(err) => {
+                        if silent {
+                            Task::none()
+                        } else {
+                            self.push_log(
+                                LogLevel::Error,
+                                format!("Vérification de mise à jour échouée : {err}"),
+                            );
+                            self.push_toast(format!(
+                                "Impossible de vérifier les mises à jour : {err}"
+                            ))
+                        }
+                    }
+                }
+            }
+
+            Message::DismissUpdateBanner => {
+                self.update_banner_dismissed = true;
                 Task::none()
             }
         }

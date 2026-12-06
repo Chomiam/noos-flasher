@@ -38,7 +38,35 @@ fn format_bytes_compact(bytes: u64) -> String {
 
 pub fn flash_view(app: &NoosFlasherApp) -> Element<'_, Message> {
     let spacing = theme::spacing();
-    let mut main_col = column::with_capacity(4).spacing(spacing.space_m);
+    let mut main_col = column::with_capacity(5).spacing(spacing.space_m);
+
+    // Bannière discrète si une nouvelle version GitHub est disponible
+    if let Some(update) = &app.available_update
+        && !app.update_banner_dismissed
+    {
+        let update_actions = row::with_capacity(3)
+            .spacing(spacing.space_xs)
+            .align_y(Alignment::Center)
+            .push(
+                button::suggested("Télécharger")
+                    .on_press(Message::OpenUrl(update.download_url.clone())),
+            )
+            .push(button::standard("Notes").on_press(Message::OpenUrl(update.release_url.clone())))
+            .push(
+                button::icon(icon::from_name("window-close-symbolic"))
+                    .on_press(Message::DismissUpdateBanner),
+            );
+
+        let update_banner = settings::section().add(
+            settings::item::builder(format!("Nouvelle version disponible : {}", update.version))
+                .description(format!(
+                    "Version installée : v{} — mise à jour prête sur GitHub",
+                    env!("CARGO_PKG_VERSION")
+                ))
+                .control(update_actions),
+        );
+        main_col = main_col.push(update_banner);
+    }
 
     // -----------------------------------------------------------------------
     // 1. Image disque (.iso / .img)

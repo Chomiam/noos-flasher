@@ -1,4 +1,4 @@
-name: "Build & Release Noos Flasher (Linux & Windows)"
+name: "Build & Release Noos Flasher (AppImage & Windows .exe)"
 
 on:
   push:
@@ -9,16 +9,16 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Version du tag de release (ex: v0.3.0)"
+        description: "Version du tag de release (ex: v0.3.1)"
         required: true
-        default: "v0.3.0"
+        default: "v0.3.1"
 
 permissions:
   contents: write
 
 jobs:
   build-linux:
-    name: "Linux (.deb, .rpm, .AppImage)"
+    name: "Linux (.AppImage)"
     runs-on: ubuntu-24.04
     steps:
       - name: "Récupération du dépôt"
@@ -41,8 +41,6 @@ jobs:
             libdbus-1-dev \
             desktop-file-utils \
             patchelf \
-            rpm \
-            fakeroot \
             file \
             wget \
             curl \
@@ -79,29 +77,22 @@ jobs:
       - name: "Compilation release"
         run: cargo build --release --locked
 
-      - name: "Installation des outils d'empaquetage"
-        run: cargo install cargo-deb cargo-generate-rpm --locked
-
-      - name: "Génération des paquets .deb, .rpm et .AppImage"
+      - name: "Génération de l'AppImage"
         run: |
-          cargo deb --no-build --no-strip
-          cargo generate-rpm
           chmod +x packaging/build-appimage.sh
           ./packaging/build-appimage.sh --no-build
 
-      - name: "Collecte des artefacts Linux"
+      - name: "Collecte de l'AppImage"
         run: |
           mkdir -p linux-assets
-          cp target/debian/*.deb linux-assets/ 2>/dev/null || cp target/*.deb linux-assets/
-          cp target/generate-rpm/*.rpm linux-assets/
           find . -maxdepth 1 -name 'Noos_Flasher-*.AppImage' -exec cp {} linux-assets/ \;
           ls -lh linux-assets/
 
-      - name: "Upload des artefacts Linux"
+      - name: "Upload de l'AppImage"
         uses: actions/upload-artifact@v4
         with:
           name: linux-assets
-          path: linux-assets/*
+          path: linux-assets/*.AppImage
 
   build-windows:
     name: "Windows (.exe portable)"
@@ -158,7 +149,7 @@ jobs:
         id: artifacts
         run: |
           cd release-assets
-          sha256sum *.deb *.rpm *.AppImage *.exe > SHA256SUMS.txt
+          sha256sum *.AppImage *.exe > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
@@ -166,7 +157,7 @@ jobs:
           elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
             TAG="${{ github.ref_name }}"
           else
-            TAG="v0.3.0"
+            TAG="v0.3.1"
           fi
           echo "TAG=$TAG" >> "$GITHUB_OUTPUT"
 
@@ -174,22 +165,17 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.artifacts.outputs.TAG }}
-          name: "Noos Flasher ${{ steps.artifacts.outputs.TAG }} — Linux & Windows (Iced / libcosmic)"
+          name: "Noos Flasher ${{ steps.artifacts.outputs.TAG }} — AppImage & Windows .exe"
           body: |
             ## Noos Flasher ${{ steps.artifacts.outputs.TAG }} — Créateur de clés USB bootables Linux & Windows UEFI
 
             Interface native **Iced / libcosmic** et backend Rust pour l'inspection ISO, l'écriture DD, le partitionnement Windows UEFI et le Debloat Studio.
 
             ### Téléchargements
+            - **Linux (x86_64)** : `Noos_Flasher-*.AppImage` (universel)
             - **Windows 10 / 11 (x86_64)** : `noos-flasher-x86_64-windows.exe` (exécutable portable autonome avec UAC intégré)
-            - **Linux universel** : `.AppImage` (nécessite les outils système de l'hôte)
-            - **Debian / Ubuntu / Pop!_OS** : `.deb`
-            - **Fedora / RHEL / openSUSE** : `.rpm`
-            - **Arch Linux (AUR)** : `yay -S noos-flasher`
             - **Empreintes** : `SHA256SUMS.txt`
           files: |
-            release-assets/*.deb
-            release-assets/*.rpm
             release-assets/*.AppImage
             release-assets/*.exe
             release-assets/SHA256SUMS.txt
