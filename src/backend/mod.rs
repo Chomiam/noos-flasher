@@ -1,9 +1,13 @@
 //! Backend natif de Noos Flasher.
 //!
-//! Ce module ne dépend pas de Tauri : il expose des fonctions Rust pures et un
-//! callback de progression, consommés par l'interface GTK4 / Libadwaita.
+//! Expose des fonctions Rust pures et un callback de progression temps réel,
+//! consommés par l'interface Iced / libcosmic (Linux et Windows).
 
 pub mod debloat;
 pub mod drive;
+#[cfg(target_os = "windows")]
+pub mod drive_windows;
 pub mod error;
 pub mod writer;
+#[cfg(target_os = "windows")]
+pub mod writer_windows;

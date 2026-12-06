@@ -1,26 +1,44 @@
-use crate::debloat::{write_unattend_and_debloat_to_usb, WindowsCustomConfig};
-use crate::drive::{format_size, partition_path_for_disk, validate_target_device};
+use crate::debloat::WindowsCustomConfig;
+#[cfg(target_os = "linux")]
+use crate::debloat::write_unattend_and_debloat_to_usb;
+use crate::drive::format_size;
+#[cfg(target_os = "linux")]
+use crate::drive::{partition_path_for_disk, validate_target_device};
 use crate::error::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
-use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Seek, SeekFrom, Write};
-use std::path::{Path, PathBuf};
+#[cfg(target_os = "linux")]
+use std::fs::OpenOptions;
+use std::fs::{self, File};
+#[cfg(target_os = "linux")]
+use std::io::Write;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::Path;
+#[cfg(target_os = "linux")]
+use std::path::PathBuf;
+#[cfg(target_os = "linux")]
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+#[cfg(target_os = "linux")]
+use std::sync::atomic::Ordering;
+#[cfg(target_os = "linux")]
 use std::thread;
+#[cfg(target_os = "linux")]
 use std::time::{Duration, Instant};
+#[cfg(target_os = "linux")]
 use tokio::io::{AsyncBufReadExt, BufReader};
+#[cfg(target_os = "linux")]
 use walkdir::WalkDir;
 
 /// Callback appelé à chaque étape du flashage. Il est exécuté depuis le thread
-/// de travail : l'interface graphique relaie les événements vers sa boucle GTK.
+/// de travail : l'interface graphique relaie les événements vers sa boucle Iced.
 pub type ProgressCallback = Arc<dyn Fn(FlashProgressEvent) + Send + Sync>;
 
 /// Taille maximale d'un fichier sur un système de fichiers FAT32 (4 Gio - 1 octet).
 pub const FAT32_MAX_FILE_SIZE: u64 = 4_294_967_295;
 
 /// Préfixe de protocole utilisé par le worker privilégié (`pkexec`) sur `stdout`.
+#[cfg(target_os = "linux")]
 const PROGRESS_PREFIX: &str = "PROGRESS_JSON:";
 
 /// Mode d'écriture sur la clé USB.
@@ -166,6 +184,7 @@ pub struct FlashProgressEvent {
 }
 
 /// Résout le chemin absolu d'un binaire système à travers `PATH` et les dossiers système standard (`/usr/sbin`, `/sbin`, `/usr/bin`, `/bin`).
+#[cfg(target_os = "linux")]
 pub fn resolve_command_path(bin: &str) -> PathBuf {
     let p = Path::new(bin);
     if p.is_absolute() && p.is_file() {
@@ -193,12 +212,14 @@ pub fn resolve_command_path(bin: &str) -> PathBuf {
 }
 
 /// Vérifie la présence d'un exécutable dans le `PATH` ou dans `/usr/sbin` / `/sbin`.
+#[cfg(target_os = "linux")]
 pub fn has_command(bin: &str) -> bool {
     let resolved = resolve_command_path(bin);
     resolved.is_absolute() && resolved.is_file()
 }
 
 /// Vérifie qu'un outil système requis est présent avant de toucher au disque.
+#[cfg(target_os = "linux")]
 fn ensure_command(bin: &str) -> AppResult<()> {
     if has_command(bin) {
         Ok(())
@@ -214,15 +235,20 @@ fn ensure_command(bin: &str) -> AppResult<()> {
 
 /// Binaires `wimtools` (`wimlib-imagex` + `libwim.so.15` + `libntfs-3g.so.89` + `libfuse3.so.3`) embarqués directement
 /// dans l'exécutable Rust afin qu'aucun utilisateur Linux n'ait besoin d'installer `wimtools` ou `libfuse3.so.3` manuellement.
+#[cfg(target_os = "linux")]
 const EMBEDDED_WIMLIB_BIN: &[u8] = include_bytes!("../../resources/wimtools/wimlib-imagex");
+#[cfg(target_os = "linux")]
 const EMBEDDED_LIBWIM_SO: &[u8] = include_bytes!("../../resources/wimtools/libwim.so.15");
+#[cfg(target_os = "linux")]
 const EMBEDDED_LIBNTFS_SO: &[u8] = include_bytes!("../../resources/wimtools/libntfs-3g.so.89");
+#[cfg(target_os = "linux")]
 const EMBEDDED_LIBFUSE3_SO: &[u8] = include_bytes!("../../resources/wimtools/libfuse3.so.3");
 
 /// Extrait ou localise le binaire `wimlib-imagex` embarqué et ses bibliothèques partagées,
 /// et retourne `(chemin_wimlib_imagex, dossier_ld_library_path)`.
 /// Utilise un dossier isolé par UID (`/tmp/noos_embedded_wimtools_<uid>`) pour éviter tout conflit
 /// de permissions entre le processus graphique utilisateur et le worker privilégié `root` (`pkexec`).
+#[cfg(target_os = "linux")]
 pub fn ensure_embedded_wimtools() -> AppResult<(PathBuf, PathBuf)> {
     use std::os::unix::fs::PermissionsExt;
 
@@ -265,16 +291,19 @@ pub fn ensure_embedded_wimtools() -> AppResult<(PathBuf, PathBuf)> {
 }
 
 /// Formate une taille en Gio pour les messages de progression compacts.
+#[cfg(target_os = "linux")]
 fn format_gib(bytes: u64) -> String {
     format!("{:.2} Gio", bytes as f64 / (1024.0 * 1024.0 * 1024.0))
 }
 
 /// Interpole un pourcentage dans une plage donnée.
+#[cfg(target_os = "linux")]
 fn progress_percent(processed: u64, total: u64, start: f64, end: f64) -> f64 {
     start + (end - start) * (processed as f64 / total.max(1) as f64).clamp(0.0, 1.0)
 }
 
 /// Additionne la taille de tous les volumes `.swm` produits par `wimlib-imagex split`.
+#[cfg(target_os = "linux")]
 fn sum_swm_parts(swm_dst: &str) -> u64 {
     let path = Path::new(swm_dst);
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
@@ -303,6 +332,7 @@ fn sum_swm_parts(swm_dst: &str) -> u64 {
 /// Exécute `wimlib-imagex split` en surveillant la taille des fichiers `.swm`
 /// produits pour émettre une progression réelle pendant le découpage.
 #[allow(clippy::too_many_arguments)]
+#[cfg(target_os = "linux")]
 fn run_wimsplit_with_progress(
     mut command: Command,
     wim_src_str: &str,
@@ -401,6 +431,7 @@ fn run_wimsplit_with_progress(
 /// Exécute `wimlib-imagex split` en utilisant prioritairement la version embarquée autonome,
 /// avec repli automatique sur `wimlib-imagex` système s'il est installé.
 #[allow(clippy::too_many_arguments)]
+#[cfg(target_os = "linux")]
 fn run_embedded_wimsplit(
     wim_src_str: &str,
     swm_dst_str: &str,
@@ -453,6 +484,7 @@ fn run_embedded_wimsplit(
 }
 
 /// Retourne toujours un binaire de découpage WIM valide (embarqué dans l'application ou système).
+#[cfg(target_os = "linux")]
 fn find_wimsplit_binary() -> Option<&'static str> {
     Some("wimlib-imagex (embarqué)")
 }
@@ -474,6 +506,7 @@ pub fn sanitize_volume_label(raw: &str, default_label: &str) -> String {
 }
 
 /// Inspecte les métadonnées internes d'une image ISO via `7z l -slt` sur les fichiers clés Windows/UEFI.
+#[cfg(target_os = "linux")]
 fn probe_iso_entries_with_7z(iso_path: &str) -> (bool, Option<u64>, bool) {
     if !has_command("7z") {
         return (false, None, false);
@@ -519,12 +552,11 @@ fn probe_iso_entries_with_7z(iso_path: &str) -> (bool, Option<u64>, bool) {
             if current_path == "efi/boot/bootx64.efi" || current_path == "bootmgr.efi" {
                 has_efi_boot = true;
             }
-        } else if let Some(s) = trimmed.strip_prefix("Size = ") {
-            if current_path == "sources/install.wim" {
-                if let Ok(sz) = s.trim().parse::<u64>() {
-                    install_wim_size = Some(sz);
-                }
-            }
+        } else if let Some(s) = trimmed.strip_prefix("Size = ")
+            && current_path == "sources/install.wim"
+            && let Ok(sz) = s.trim().parse::<u64>()
+        {
+            install_wim_size = Some(sz);
         }
     }
 
@@ -588,7 +620,7 @@ pub fn inspect_iso_file(iso_path: &str) -> AppResult<IsoInspection> {
     if size_bytes >= 0xA000 && file.seek(SeekFrom::Start(0x8000)).is_ok() {
         let mut pvd_buf = [0u8; 8192];
         if file.read_exact(&mut pvd_buf).is_ok() {
-            for sector in pvd_buf.chunks_exact(2048) {
+            for sector in pvd_buf.as_chunks::<2048>().0 {
                 let ident = &sector[1..6];
                 if ident == b"CD001" {
                     is_iso9660 = true;
@@ -607,8 +639,12 @@ pub fn inspect_iso_file(iso_path: &str) -> AppResult<IsoInspection> {
         }
     }
 
-    // 3. Inspection rapide de la structure interne Windows/UEFI via 7z + heuristiques de nom/label
+    // 3. Inspection rapide de la structure interne Windows/UEFI + heuristiques de nom/label
+    #[cfg(target_os = "linux")]
     let (probed_win, install_wim_size, _has_efi) = probe_iso_entries_with_7z(trimmed_path);
+    #[cfg(target_os = "windows")]
+    let (probed_win, install_wim_size, _has_efi) =
+        crate::backend::writer_windows::inspect_windows_iso_native(trimmed_path);
 
     let lower_name = file_name.to_ascii_lowercase();
     let lower_label = raw_volume_label.to_ascii_lowercase();
@@ -621,7 +657,10 @@ pub fn inspect_iso_file(iso_path: &str) -> AppResult<IsoInspection> {
         || lower_label.contains("win11");
 
     let is_windows_iso = probed_win || (is_udf && heuristic_win && !is_hybrid_mbr);
+    #[cfg(target_os = "linux")]
     let wimlib_available = find_wimsplit_binary().is_some();
+    #[cfg(target_os = "windows")]
+    let wimlib_available = true;
     let requires_wim_split_for_fat32 = install_wim_size
         .map(|sz| sz > FAT32_MAX_FILE_SIZE)
         .unwrap_or(is_windows_iso && size_bytes > 4_600_000_000);
@@ -720,11 +759,29 @@ pub fn inspect_iso_file(iso_path: &str) -> AppResult<IsoInspection> {
     })
 }
 
+/// Point d'entrée multiplateforme pour exécuter une tâche de flashage USB.
+pub async fn execute_flash_job(
+    config: FlashJobConfig,
+    cancel_flag: Arc<AtomicBool>,
+    progress: ProgressCallback,
+) -> AppResult<()> {
+    #[cfg(target_os = "linux")]
+    {
+        execute_flash_with_pkexec(config, cancel_flag, progress).await
+    }
+    #[cfg(target_os = "windows")]
+    {
+        crate::backend::writer_windows::execute_flash_windows(config, cancel_flag, progress).await
+    }
+}
+
 /// Garde RAII nettoyant automatiquement le binaire worker temporaire extrait hors du montage FUSE AppImage.
+#[cfg(target_os = "linux")]
 struct StagedWorkerGuard {
     path: Option<PathBuf>,
 }
 
+#[cfg(target_os = "linux")]
 impl Drop for StagedWorkerGuard {
     fn drop(&mut self) {
         if let Some(ref p) = self.path {
@@ -741,6 +798,7 @@ impl Drop for StagedWorkerGuard {
 /// Cette fonction copie alors l'exécutable dans `/tmp` (ou `/var/tmp` si `/tmp` est monté en `noexec`),
 /// vérifie son exécution autonome via `--privileged-worker-check` et replie sur `--appimage-extract-and-run`
 /// si les bibliothèques système hôtes sont absentes.
+#[cfg(target_os = "linux")]
 fn prepare_privileged_worker_invocation(
     current_exe: &Path,
     job_json: &str,
@@ -807,20 +865,18 @@ fn prepare_privileged_worker_invocation(
                 .map(|s| s.success())
                 .unwrap_or(false);
 
-            if check_ok {
-                if let Some(staged_str) = staged_path.to_str() {
-                    return Ok((
-                        vec![
-                            staged_str.to_string(),
-                            "--privileged-worker".to_string(),
-                            "--job-json".to_string(),
-                            job_json.to_string(),
-                        ],
-                        StagedWorkerGuard {
-                            path: Some(staged_path),
-                        },
-                    ));
-                }
+            if check_ok && let Some(staged_str) = staged_path.to_str() {
+                return Ok((
+                    vec![
+                        staged_str.to_string(),
+                        "--privileged-worker".to_string(),
+                        "--job-json".to_string(),
+                        job_json.to_string(),
+                    ],
+                    StagedWorkerGuard {
+                        path: Some(staged_path),
+                    },
+                ));
             }
             let _ = fs::remove_file(&staged_path);
         }
@@ -855,6 +911,7 @@ fn prepare_privileged_worker_invocation(
 
 /// Lance le processus de flashage via `pkexec` et relaie la progression temps réel
 /// à l'interface graphique au moyen du callback `progress`.
+#[cfg(target_os = "linux")]
 pub async fn execute_flash_with_pkexec(
     config: FlashJobConfig,
     cancel_flag: Arc<AtomicBool>,
@@ -1042,6 +1099,7 @@ pub async fn execute_flash_with_pkexec(
 // ============================================================================
 
 /// Émet un événement JSON structuré sur `stdout` à destination du processus parent.
+#[cfg(target_os = "linux")]
 fn emit_worker_event(event: &FlashProgressEvent) {
     if let Ok(serialized) = serde_json::to_string(event) {
         println!("{PROGRESS_PREFIX}{serialized}");
@@ -1050,6 +1108,7 @@ fn emit_worker_event(event: &FlashProgressEvent) {
 }
 
 /// Point d'entrée du mode `--privileged-worker` invoqué par `pkexec`.
+#[cfg(target_os = "linux")]
 pub fn run_privileged_worker_from_args(args: &[String]) -> i32 {
     match parse_and_run_worker(args) {
         Ok(()) => 0,
@@ -1070,6 +1129,7 @@ pub fn run_privileged_worker_from_args(args: &[String]) -> i32 {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn parse_and_run_worker(args: &[String]) -> AppResult<()> {
     let mut job_json_opt: Option<String> = None;
     let mut device_path = None;
@@ -1165,6 +1225,7 @@ fn parse_and_run_worker(args: &[String]) -> AppResult<()> {
 }
 
 /// Démonte proprement toutes les partitions montées d'un périphérique USB.
+#[cfg(target_os = "linux")]
 fn unmount_all_device_partitions(
     device_path: &str,
     partitions: &[crate::drive::DrivePartition],
@@ -1205,6 +1266,7 @@ fn unmount_all_device_partitions(
 }
 
 /// Écriture brute bloc par bloc (mode `dd`) avec calcul de vitesse en temps réel et `sync`.
+#[cfg(target_os = "linux")]
 fn run_linux_dd_flash(
     config: &FlashJobConfig,
     partitions: &[crate::drive::DrivePartition],
@@ -1344,11 +1406,13 @@ fn run_linux_dd_flash(
 }
 
 /// Garde RAII assurant le démontage et la suppression des dossiers temporaires en fin d'opération.
+#[cfg(target_os = "linux")]
 struct MountCleanupGuard {
     usb_mnt: PathBuf,
     iso_mnt: PathBuf,
 }
 
+#[cfg(target_os = "linux")]
 impl Drop for MountCleanupGuard {
     fn drop(&mut self) {
         let umount_bin = resolve_command_path("umount");
@@ -1374,6 +1438,7 @@ impl Drop for MountCleanupGuard {
 }
 
 /// Exécute une commande système avec arguments vectorisés et retourne une erreur typée en cas d'échec.
+#[cfg(target_os = "linux")]
 fn run_checked_command(bin: &str, args: &[&str]) -> AppResult<()> {
     let output = Command::new(resolve_command_path(bin))
         .env_remove("LD_LIBRARY_PATH")
@@ -1393,6 +1458,7 @@ fn run_checked_command(bin: &str, args: &[&str]) -> AppResult<()> {
 
 /// Préparation complète d'une clé USB Windows UEFI :
 /// Partitionnement GPT/MBR -> Formatage FAT32/NTFS -> Extraction -> Découpage `install.wim` (si FAT32 > 4 Gio).
+#[cfg(target_os = "linux")]
 fn run_windows_uefi_flash(
     config: &FlashJobConfig,
     partitions: &[crate::drive::DrivePartition],
@@ -1846,26 +1912,26 @@ fn run_windows_uefi_flash(
     }
 
     // 7b. Déploiement de autounattend.xml (Compte local Windows) et des scripts PowerShell Debloat ($OEM$)
-    if let Some(ref win_custom) = config.windows_custom {
-        if win_custom.enabled {
-            emit_worker_event(&FlashProgressEvent {
-                stage: "Injection d'autounattend.xml et des patchs Debloat Windows...".to_string(),
-                percent: 94.0,
-                speed_mbps: 0.0,
-                bytes_processed: copied_bytes,
-                total_bytes: total_iso_bytes,
-                log: Some(format!(
-                    "Génération de /autounattend.xml (Compte local : '{}', BypassNRO : {}) et de {} fonctions Debloat dans sources/$OEM$/$$/Setup/Scripts/noos_debloat.ps1",
-                    win_custom.local_username,
-                    win_custom.force_local_account,
-                    win_custom.enabled_features.len()
-                )),
-                completed: false,
-                error: None,
-            });
+    if let Some(ref win_custom) = config.windows_custom
+        && win_custom.enabled
+    {
+        emit_worker_event(&FlashProgressEvent {
+            stage: "Injection d'autounattend.xml et des patchs Debloat Windows...".to_string(),
+            percent: 94.0,
+            speed_mbps: 0.0,
+            bytes_processed: copied_bytes,
+            total_bytes: total_iso_bytes,
+            log: Some(format!(
+                "Génération de /autounattend.xml (Compte local : '{}', BypassNRO : {}) et de {} fonctions Debloat dans sources/$OEM$/$$/Setup/Scripts/noos_debloat.ps1",
+                win_custom.local_username,
+                win_custom.force_local_account,
+                win_custom.enabled_features.len()
+            )),
+            completed: false,
+            error: None,
+        });
 
-            write_unattend_and_debloat_to_usb(&usb_mnt, win_custom)?;
-        }
+        write_unattend_and_debloat_to_usb(&usb_mnt, win_custom)?;
     }
 
     // 8. Synchronisation finale et démontage propre AVANT l'émission de l'événement 100%
@@ -1928,8 +1994,11 @@ fn run_windows_uefi_flash(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
+    #[cfg(target_os = "linux")]
     use std::os::unix::fs::PermissionsExt;
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn test_resolve_command_path_finds_system_binaries() {
         let lsblk = resolve_command_path("lsblk");
@@ -1937,6 +2006,7 @@ mod tests {
         assert!(lsblk.is_file());
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn test_ensure_embedded_wimtools_per_uid() {
         let (bin_path, lib_dir) = ensure_embedded_wimtools().expect("wimtools extraction");
@@ -1946,9 +2016,11 @@ mod tests {
         assert!(lib_dir.join("libntfs-3g.so.89").is_file());
         assert!(lib_dir.join("libfuse3.so.3").is_file());
         let uid = nix::unistd::geteuid().as_raw();
-        assert!(lib_dir
-            .to_string_lossy()
-            .ends_with(&format!("noos_embedded_wimtools_{uid}")));
+        assert!(
+            lib_dir
+                .to_string_lossy()
+                .ends_with(&format!("noos_embedded_wimtools_{uid}"))
+        );
 
         let output = Command::new(&bin_path)
             .env("LD_LIBRARY_PATH", &lib_dir)
@@ -1962,12 +2034,14 @@ mod tests {
         );
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn test_ensure_command_detects_present_and_missing_binaries() {
         assert!(ensure_command("lsblk").is_ok());
         assert!(ensure_command("noos-flasher-command-that-does-not-exist").is_err());
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn test_progress_percent_is_linear_and_clamped() {
         assert_eq!(progress_percent(0, 1000, 18.0, 92.0), 18.0);
@@ -1977,6 +2051,7 @@ mod tests {
         assert_eq!(progress_percent(0, 0, 18.0, 92.0), 18.0);
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn test_sum_swm_parts_tracks_split_outputs() {
         let dir =
@@ -2053,6 +2128,7 @@ mod tests {
         fs::remove_file(&tiny).expect("nettoyage fichier de test");
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn test_prepare_privileged_worker_stages_outside_fuse_and_cleans_up() {
         let fake_fuse_dir = PathBuf::from(format!("/tmp/noos_test_fuse_{}", std::process::id()));
@@ -2076,9 +2152,11 @@ mod tests {
         assert_eq!(args[3], r#"{"test":true}"#);
 
         let staged_path = PathBuf::from(&args[0]);
-        assert!(staged_path
-            .to_string_lossy()
-            .starts_with("/tmp/noos_privileged_worker_"));
+        assert!(
+            staged_path
+                .to_string_lossy()
+                .starts_with("/tmp/noos_privileged_worker_")
+        );
         assert!(staged_path.is_file());
 
         drop(guard);

@@ -7,5 +7,5 @@ Terminal=false
 Type=Application
 Categories=System;
 MimeType=application/x-iso9660-image;application/x-raw-disk-image;
-Keywords=USB;ISO;Flasher;Windows;Linux;UEFI;Bootable;Debloat;GTK4;Libadwaita;
-StartupWMClass=noos-flasher
+Keywords=USB;ISO;Flasher;Windows;Linux;UEFI;Bootable;Debloat;Iced;COSMIC;libcosmic;
+StartupWMClass=io.github.chomiam.NoosFlasher

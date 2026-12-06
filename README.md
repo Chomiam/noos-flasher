@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  Une application native, rapide et sécurisée pour préparer vos clés USB sans ligne de commande.
+  Une application native Rust propulsée par <strong>Iced</strong> et <strong>libcosmic</strong> — rapide, épurée et sécurisée, sans ligne de commande.
 </p>
 
 <p align="center">
@@ -20,51 +20,45 @@
 
 ---
 
-<p align="center">
-  <img src="assets/screenshots/overview.png" alt="Noos Flasher — création d'une clé USB Windows 11" width="920">
-</p>
+## Une clé USB prête en 3 étapes
 
-## Une clé USB prête en quelques clics
+Noos Flasher détecte automatiquement le type d'image que vous sélectionnez (ou glissez-déposez dans la fenêtre), règle les options adaptées et vous guide sans surcharge visuelle jusqu'à la création de la clé.
 
-Noos Flasher détecte automatiquement le type d'image que vous avez choisi, configure les paramètres adaptés et vous guide jusqu'à la création de la clé. Aucun terminal, aucune commande à retenir.
-
-Que vous prépariez une installation Linux, une image disque ou un installateur Windows 11, l'interface reste claire, réactive et cohérente avec votre bureau GNOME.
+Que vous prépariez une distribution Linux, une image disque `.img` ou un installateur Windows 10/11 UEFI, l'interface reste claire, réactive et s'intègre nativement à votre bureau grâce à **libcosmic** (rendu GPU/CPU via Iced).
 
 ## Pourquoi Noos Flasher ?
 
-- **Interface native GTK4 / Libadwaita** — rapide, intégrée au bureau, sans WebView ni surcouche web.
-- **Détection intelligente des images** — ISO Linux hybrides, images `.img` et installateurs Windows UEFI sont reconnus automatiquement.
-- **Windows 11 simplifié** — contournement des vérifications TPM 2.0, Secure Boot, RAM et stockage, avec compte local préconfiguré.
-- **Debloat Studio** — 22 optimisations sélectionnables pour alléger Windows avant même la première utilisation.
-- **Sécurité par conception** — les disques internes et partitions système sont exclus, et l'écriture est déléguée à un service privilégié isolé via Polkit.
-- **Progression lisible** — pourcentage, vitesse, octets traités et journal détaillé en temps réel.
-- **NTFS pris en charge** — formatage NTFS et découpage automatique des gros `install.wim` pour FAT32.
+- **Interface native Iced / libcosmic** — 100 % Rust, rendu fluide et léger, thèmes clair/sombre automatiques, sans WebView ni dépendance GTK.
+- **Interface épurée et progressive** — les options de partitionnement/formatage et le **Debloat Studio** n'apparaissent que lorsqu'une véritable ISO Windows est détectée.
+- **Glisser-déposer & détection intelligente** — glissez une ISO Linux hybride, une image `.img` ou une ISO Windows UEFI directement dans la fenêtre.
+- **Windows 11 simplifié** — contournement des vérifications TPM 2.0, Secure Boot, CPU, RAM et stockage, avec compte administrateur local préconfiguré (`BypassNRO`).
+- **Debloat Studio intégré** — 22 optimisations classées par catégorie, profils rapides (*Recommandé*, *Tout*, *Minimal*, *Aucun*) et aperçu/copie des scripts `autounattend.xml` et PowerShell générés.
+- **Sécurité par conception** — les disques internes, NVMe et partitions système sont exclus automatiquement ; sur Linux l'écriture est isolée dans un worker privilégié via Polkit (`pkexec`), sur Windows l'exécutable embarque un manifeste UAC (`requireAdministrator`).
+- **Suivi clair en temps réel** — barre de progression fixe en bas de fenêtre (étape, pourcentage, débit en Mo/s, octets traités), notifications toast et tiroir contextuel pour le journal détaillé.
+- **NTFS & gros `install.wim` pris en charge** — formatage FAT32/NTFS et découpage automatique des fichiers `install.wim` > 4 Gio en `.swm` (`wimlib-imagex` embarqué sur Linux, `dism.exe` natif sur Windows).
 
 ## Fonctionnalités
 
 ### Création de clés USB Linux
 
-- Écriture directe (mode DD) des ISO hybrides et images disque.
-- Détection des signatures MBR, GPT, ISO 9660, El Torito et UDF.
-- Écriture par blocs avec synchronisation matérielle et mesure du débit.
-- Compatible avec les principales distributions Linux.
+- Écriture directe par blocs (mode DD) des ISO hybrides et images `.img`.
+- Détection automatique des signatures MBR, GPT, ISO 9660, El Torito et UDF.
+- Synchronisation matérielle (`fsync`) et mesure du débit en temps réel.
 
 ### Création de clés USB Windows 10/11 UEFI
 
-- Partitionnement GPT ou MBR.
-- Formatage FAT32 ou NTFS.
+- Partitionnement **GPT** ou **MBR** et formatage **FAT32** ou **NTFS**.
 - Découpage automatique de `install.wim` en volumes `.swm` lorsque FAT32 est utilisé.
-- Injection d'un fichier `autounattend.xml` pour automatiser l'installation.
-- Compte administrateur local, connexion automatique, langue française et contournement de l'OOBE.
-- **Debloat Studio** : suppression de Copilot, Recall, Bing, Cortana, Widgets, OneDrive et bloatwares, réduction de la télémétrie, menu contextuel classique et optimisations de performances.
+- Injection d'un fichier `autounattend.xml` autonome et de scripts PowerShell (`noos_debloat.ps1`, `noos_firstlogon.ps1`).
+- Compte administrateur local, connexion automatique, clavier/langue `fr-FR` et contournement de l'OOBE.
+- **Debloat Studio** : suppression de Copilot, Recall, Bing, Cortana, Widgets, OneDrive et bloatwares, réduction de la télémétrie, menu contextuel classique et optimisations système.
 
 ### Sécurité et fiabilité
 
-- Les disques internes, NVMe, partitions système et volumes critiques ne peuvent pas être sélectionnés.
-- Double validation de la cible : côté interface et côté service privilégié.
-- Élévation de privilèges via `pkexec` ; l'application graphique ne tourne jamais en root.
-- Confirmation explicite avant toute opération destructive.
-- Journal d'opérations copiable et messages d'erreur détaillés.
+- Exclusion stricte des disques internes, NVMe non-USB, partitions système (`/`, `/boot`, `/home`, `[SWAP]`, etc.) et médias en lecture seule.
+- Double validation de la cible : côté interface et côté worker privilégié.
+- Élévation de privilèges via `pkexec` : l'interface graphique ne s'exécute jamais en `root`.
+- Modale de confirmation récapitulative avant toute opération destructive et possibilité d'annuler en cours de route.
 
 ## Téléchargement
 
@@ -74,15 +68,18 @@ Que vous prépariez une installation Linux, une image disque ou un installateur 
 yay -S noos-flasher
 ```
 
-### Debian, Ubuntu, Pop!_OS, Fedora, openSUSE et autres distributions
+### Windows, Debian, Ubuntu, Pop!_OS, Fedora, openSUSE et autres distributions
 
 Choisissez le format adapté à votre système depuis la page des releases :
 
 | Système | Format recommandé |
 | --- | --- |
+| Windows 10 / 11 (x86_64) | [Exécutable portable `.exe`](https://github.com/Chomiam/noos-flasher/releases/latest) |
 | Debian / Ubuntu / Pop!_OS / Mint | [Paquet `.deb`](https://github.com/Chomiam/noos-flasher/releases/latest) |
 | Fedora / RHEL / openSUSE | [Paquet `.rpm`](https://github.com/Chomiam/noos-flasher/releases/latest) |
 | Autres distributions Linux | [AppImage](https://github.com/Chomiam/noos-flasher/releases/latest) |
+
+> **Windows** : `noos-flasher-x86_64-windows.exe` est un exécutable portable autonome (aucune dépendance externe : montage ISO, formatage et découpage `dism.exe` sont natifs). Une demande d'élévation UAC est affichée au lancement pour autoriser l'accès direct aux clés USB.
 
 <p align="center">
   <a href="https://github.com/Chomiam/noos-flasher/releases/latest">
@@ -90,11 +87,30 @@ Choisissez le format adapté à votre système depuis la page des releases :
   </a>
 </p>
 
-## Une expérience pensée pour le bureau
+## Compiler depuis les sources
 
-Noos Flasher utilise les composants natifs de GNOME : barre de titre Libadwaita, groupes de préférences, sélecteurs, notifications et dialogues de confirmation. Le résultat est une application légère, cohérente avec le système, qui reste fluide même pendant l'écriture d'une image de plusieurs gigaoctets.
+### Linux
 
-Le volet de personnalisation Windows n'apparaît que lorsqu'une véritable ISO Windows est détectée : l'interface reste simple pour les images Linux et s'enrichit uniquement quand c'est utile.
+Prérequis : Rust `1.93+`, `pkg-config`, `libxkbcommon-dev`, `libfontconfig1-dev`, `libwayland-dev` et les outils runtime (`parted`, `dosfstools`, `ntfs-3g`, `polkit`, `util-linux`).
+
+```bash
+git clone https://github.com/Chomiam/noos-flasher.git
+cd noos-flasher
+cargo build --release
+# Ou pour générer directement l'AppImage :
+./packaging/build-appimage.sh
+```
+
+### Windows
+
+Prérequis : Rust `1.93+` (toolchain MSVC) et Visual Studio Build Tools.
+
+```powershell
+git clone https://github.com/Chomiam/noos-flasher.git
+cd noos-flasher
+cargo build --release
+# Binaire généré : target\release\noos-flasher.exe
+```
 
 ## Contribuer
 

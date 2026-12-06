@@ -1,4 +1,4 @@
-name: "Build & Release Noos Flasher (.deb, .rpm, .AppImage)"
+name: "Build & Release Noos Flasher (Linux & Windows)"
 
 on:
   push:
@@ -9,16 +9,16 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Version du tag de release (ex: v0.2.0)"
+        description: "Version du tag de release (ex: v0.3.0)"
         required: true
-        default: "v0.2.0"
+        default: "v0.3.0"
 
 permissions:
   contents: write
 
 jobs:
-  build-linux-bundles:
-    name: "Compiler et empaqueter (.deb, .rpm, .AppImage)"
+  build-linux:
+    name: "Linux (.deb, .rpm, .AppImage)"
     runs-on: ubuntu-24.04
     steps:
       - name: "Récupération du dépôt"
@@ -26,7 +26,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: "Installation des dépendances système (GTK4, Libadwaita, outils USB/NTFS)"
+      - name: "Installation des dépendances système (Iced / libcosmic, outils USB/NTFS)"
         env:
           DEBIAN_FRONTEND: noninteractive
           NEEDRESTART_MODE: a
@@ -35,12 +35,10 @@ jobs:
           sudo -E apt-get install -y \
             build-essential \
             pkg-config \
-            libgtk-4-dev \
-            libadwaita-1-dev \
-            libglib2.0-dev \
-            libgdk-pixbuf-2.0-dev \
-            libgirepository1.0-dev \
-            librsvg2-dev \
+            libxkbcommon-dev \
+            libfontconfig1-dev \
+            libwayland-dev \
+            libdbus-1-dev \
             desktop-file-utils \
             patchelf \
             rpm \
@@ -55,8 +53,6 @@ jobs:
             p7zip-full \
             policykit-1 \
             xdg-utils
-          # Debian/Ubuntu : le paquet `ntfs-3g` fournit aussi mkntfs/ntfsfix
-          # (l'ancien paquet `ntfsprogs` a été fusionné dedans).
 
       - name: "Configuration de la chaîne Rust Stable"
         uses: dtolnay/rust-toolchain@stable
@@ -84,61 +80,85 @@ jobs:
         run: cargo build --release --locked
 
       - name: "Installation des outils d'empaquetage"
-        run: |
-          cargo install cargo-deb cargo-generate-rpm --locked
+        run: cargo install cargo-deb cargo-generate-rpm --locked
 
-      - name: "Génération des paquets .deb et .rpm"
+      - name: "Génération des paquets .deb, .rpm et .AppImage"
         run: |
           cargo deb --no-build --no-strip
           cargo generate-rpm
+          chmod +x packaging/build-appimage.sh
+          ./packaging/build-appimage.sh --no-build
 
-      - name: "Génération de l'AppImage (GTK4 + Libadwaita)"
-        env:
-          APPIMAGE_EXTRACT_AND_RUN: 1
-          DEPLOY_GTK_VERSION: "4"
+      - name: "Collecte des artefacts Linux"
         run: |
-          mkdir -p AppDir/usr/bin
-          mkdir -p AppDir/usr/share/applications
-          mkdir -p AppDir/usr/share/icons/hicolor/32x32/apps
-          mkdir -p AppDir/usr/share/icons/hicolor/64x64/apps
-          mkdir -p AppDir/usr/share/icons/hicolor/128x128/apps
-          mkdir -p AppDir/usr/share/icons/hicolor/256x256/apps
-          mkdir -p AppDir/usr/share/icons/hicolor/512x512/apps
+          mkdir -p linux-assets
+          cp target/debian/*.deb linux-assets/ 2>/dev/null || cp target/*.deb linux-assets/
+          cp target/generate-rpm/*.rpm linux-assets/
+          find . -maxdepth 1 -name 'Noos_Flasher-*.AppImage' -exec cp {} linux-assets/ \;
+          ls -lh linux-assets/
 
-          install -Dm755 target/release/noos-flasher AppDir/usr/bin/noos-flasher
-          install -Dm644 packaging/io.github.chomiam.NoosFlasher.desktop \
-            AppDir/usr/share/applications/io.github.chomiam.NoosFlasher.desktop
-          install -Dm644 assets/icons/noos-flasher-32.png \
-            AppDir/usr/share/icons/hicolor/32x32/apps/io.github.chomiam.NoosFlasher.png
-          install -Dm644 assets/icons/noos-flasher-64.png \
-            AppDir/usr/share/icons/hicolor/64x64/apps/io.github.chomiam.NoosFlasher.png
-          install -Dm644 assets/icons/noos-flasher-128.png \
-            AppDir/usr/share/icons/hicolor/128x128/apps/io.github.chomiam.NoosFlasher.png
-          install -Dm644 assets/icons/noos-flasher-256.png \
-            AppDir/usr/share/icons/hicolor/256x256/apps/io.github.chomiam.NoosFlasher.png
-          install -Dm644 assets/icons/noos-flasher-512.png \
-            AppDir/usr/share/icons/hicolor/512x512/apps/io.github.chomiam.NoosFlasher.png
+      - name: "Upload des artefacts Linux"
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-assets
+          path: linux-assets/*
 
-          wget -q -c "https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage"
-          wget -q -c "https://raw.githubusercontent.com/linuxdeploy/linuxdeploy-plugin-gtk/master/linuxdeploy-plugin-gtk.sh"
-          chmod +x linuxdeploy-x86_64.AppImage linuxdeploy-plugin-gtk.sh
+  build-windows:
+    name: "Windows (.exe portable)"
+    runs-on: windows-latest
+    steps:
+      - name: "Récupération du dépôt"
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-          LINUXDEPLOY="$PWD/linuxdeploy-x86_64.AppImage" \
-          DEPLOY_GTK_VERSION=4 \
-          ./linuxdeploy-x86_64.AppImage --appdir AppDir --plugin gtk --output appimage \
-            --desktop-file AppDir/usr/share/applications/io.github.chomiam.NoosFlasher.desktop \
-            --icon-file assets/icons/noos-flasher-512.png
+      - name: "Configuration de la chaîne Rust Stable"
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
 
-      - name: "Collecte des artefacts et empreintes SHA-256"
+      - name: "Cache Cargo"
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "."
+
+      - name: "Vérifications (Clippy et tests Windows)"
+        run: |
+          cargo clippy --all-targets -- -D warnings
+          cargo test --locked
+
+      - name: "Compilation release Windows (.exe)"
+        run: cargo build --release --locked
+
+      - name: "Préparation de l'artefact Windows"
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path windows-assets | Out-Null
+          Copy-Item target\release\noos-flasher.exe windows-assets\noos-flasher-x86_64-windows.exe
+          Get-ChildItem windows-assets
+
+      - name: "Upload de l'artefact Windows"
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-assets
+          path: windows-assets/*.exe
+
+  publish-release:
+    name: "Publication de la release GitHub"
+    needs: [build-linux, build-windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: "Téléchargement des artefacts Linux et Windows"
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: "Calcul des empreintes SHA-256 et résolution du tag"
         id: artifacts
         run: |
-          mkdir -p release-assets
-          cp target/debian/*.deb release-assets/ 2>/dev/null || cp target/*.deb release-assets/
-          cp target/generate-rpm/*.rpm release-assets/
-          # Ne pas inclure le binaire linuxdeploy lui-même dans les artefacts.
-          find . -maxdepth 1 -name 'Noos_Flasher-*.AppImage' -exec cp {} release-assets/ \;
           cd release-assets
-          sha256sum *.deb *.rpm *.AppImage > SHA256SUMS.txt
+          sha256sum *.deb *.rpm *.AppImage *.exe > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
@@ -146,7 +166,7 @@ jobs:
           elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
             TAG="${{ github.ref_name }}"
           else
-            TAG="v0.2.0"
+            TAG="v0.3.0"
           fi
           echo "TAG=$TAG" >> "$GITHUB_OUTPUT"
 
@@ -154,27 +174,24 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.artifacts.outputs.TAG }}
-          name: "Noos Flasher ${{ steps.artifacts.outputs.TAG }} — Linux (GTK4)"
+          name: "Noos Flasher ${{ steps.artifacts.outputs.TAG }} — Linux & Windows (Iced / libcosmic)"
           body: |
             ## Noos Flasher ${{ steps.artifacts.outputs.TAG }} — Créateur de clés USB bootables Linux & Windows UEFI
 
-            Interface native **GTK4 / Libadwaita** et backend Rust pour l'inspection ISO, l'écriture DD, le partitionnement Windows UEFI et le Debloat Studio.
+            Interface native **Iced / libcosmic** et backend Rust pour l'inspection ISO, l'écriture DD, le partitionnement Windows UEFI et le Debloat Studio.
 
-            ### Dépendances livrées
-            - **`ntfs-3g`** et **`ntfsprogs`** sont déclarés dans les paquets Arch (`PKGBUILD`), RPM et dans les prérequis Debian (où `ntfs-3g` fournit `mkntfs`/`ntfsfix`).
-            - `parted`, `dosfstools`, `polkit` (`pkexec`) et `util-linux` restent requis.
-            - `7z` est optionnel ; `wimlib-imagex` est embarqué dans le binaire.
-
-            ### Paquets
-            - Arch Linux (AUR) : `yay -S noos-flasher`
-            - Debian / Ubuntu / Pop!_OS : `.deb`
-            - Fedora / RHEL / openSUSE : `.rpm`
-            - Universel : `.AppImage` (nécessite les outils système de l'hôte)
-            - Empreintes : `SHA256SUMS.txt`
+            ### Téléchargements
+            - **Windows 10 / 11 (x86_64)** : `noos-flasher-x86_64-windows.exe` (exécutable portable autonome avec UAC intégré)
+            - **Linux universel** : `.AppImage` (nécessite les outils système de l'hôte)
+            - **Debian / Ubuntu / Pop!_OS** : `.deb`
+            - **Fedora / RHEL / openSUSE** : `.rpm`
+            - **Arch Linux (AUR)** : `yay -S noos-flasher`
+            - **Empreintes** : `SHA256SUMS.txt`
           files: |
             release-assets/*.deb
             release-assets/*.rpm
             release-assets/*.AppImage
+            release-assets/*.exe
             release-assets/SHA256SUMS.txt
           draft: false
           prerelease: false

@@ -1,8 +1,18 @@
-use crate::error::{AppError, AppResult};
-use serde::{Deserialize, Deserializer, Serialize};
+#[cfg(target_os = "linux")]
+use crate::error::AppError;
+use crate::error::AppResult;
+#[cfg(target_os = "linux")]
+use serde::Deserializer;
+use serde::{Deserialize, Serialize};
+#[cfg(target_os = "linux")]
 use std::fs;
+#[cfg(target_os = "linux")]
 use std::path::Path;
+#[cfg(target_os = "linux")]
 use std::process::Command;
+
+#[cfg(target_os = "windows")]
+pub use crate::backend::drive_windows::disk_number_from_path;
 
 /// Points de montage système critiques : tout disque hébergeant l'un de ces points
 /// (directement ou via une partition/LVM/LUKS enfant) est inconditionnellement banni.
@@ -55,12 +65,14 @@ pub struct RemovableDrive {
     pub partitions: Vec<DrivePartition>,
 }
 
+#[cfg(target_os = "linux")]
 #[derive(Debug, Deserialize)]
 struct LsblkOutput {
     #[serde(default)]
     blockdevices: Vec<LsblkDevice>,
 }
 
+#[cfg(target_os = "linux")]
 #[derive(Debug, Clone, Deserialize)]
 struct LsblkDevice {
     name: String,
@@ -88,6 +100,7 @@ struct LsblkDevice {
     children: Vec<LsblkDevice>,
 }
 
+#[cfg(target_os = "linux")]
 fn deserialize_u64_flexible<'de, D>(deserializer: D) -> Result<u64, D::Error>
 where
     D: Deserializer<'de>,
@@ -106,6 +119,7 @@ where
     }
 }
 
+#[cfg(target_os = "linux")]
 fn deserialize_bool_flexible<'de, D>(deserializer: D) -> Result<bool, D::Error>
 where
     D: Deserializer<'de>,
@@ -146,6 +160,7 @@ pub fn format_size(bytes: u64) -> String {
 }
 
 /// Collecte récursivement tous les points de montage d'un disque et de ses partitions/volumes enfants.
+#[cfg(target_os = "linux")]
 fn collect_all_mountpoints(dev: &LsblkDevice, out: &mut Vec<String>) {
     if let Some(mp) = &dev.mountpoint {
         let trimmed = mp.trim();
@@ -198,6 +213,7 @@ pub fn is_critical_mountpoint(mp: &str) -> bool {
 }
 
 /// Vérifie dans `/proc/mounts` qu'aucune partition du disque `/dev/<kname>` n'est montée sur un chemin critique.
+#[cfg(target_os = "linux")]
 fn check_proc_mounts_safety(kname: &str) -> bool {
     let Ok(content) = fs::read_to_string("/proc/mounts") else {
         return true;
@@ -221,6 +237,7 @@ fn check_proc_mounts_safety(kname: &str) -> bool {
 }
 
 /// Inspecte `/sys/block/<kname>` pour confirmer que le périphérique est bien amovible ou sur bus USB/MMC.
+#[cfg(target_os = "linux")]
 fn check_sysfs_removable_or_usb(kname: &str) -> (bool, bool) {
     let sys_base = format!("/sys/block/{kname}");
     let removable_flag = fs::read_to_string(format!("{sys_base}/removable"))
@@ -239,6 +256,7 @@ fn check_sysfs_removable_or_usb(kname: &str) -> (bool, bool) {
 }
 
 /// Évalue de manière stricte si un périphérique `lsblk` est un disque externe/amovible sûr.
+#[cfg(target_os = "linux")]
 fn is_safe_removable_disk(dev: &LsblkDevice) -> bool {
     let dev_type = dev.dev_type.as_deref().unwrap_or("");
     if dev_type != "disk" {
@@ -292,6 +310,7 @@ fn is_safe_removable_disk(dev: &LsblkDevice) -> bool {
 }
 
 /// Convertit un `LsblkDevice` validé en `RemovableDrive`.
+#[cfg(target_os = "linux")]
 fn to_removable_drive(dev: LsblkDevice) -> RemovableDrive {
     let kname = dev.kname.clone().unwrap_or_else(|| dev.name.clone());
     let path = dev.path.clone().unwrap_or_else(|| format!("/dev/{kname}"));
@@ -374,6 +393,7 @@ fn to_removable_drive(dev: LsblkDevice) -> RemovableDrive {
 }
 
 /// Énumère de manière sécurisée tous les périphériques blocs amovibles présents sur le système.
+#[cfg(target_os = "linux")]
 pub fn list_removable_drives() -> AppResult<Vec<RemovableDrive>> {
     let output = Command::new("lsblk")
         .env_remove("LD_LIBRARY_PATH")
@@ -404,8 +424,15 @@ pub fn list_removable_drives() -> AppResult<Vec<RemovableDrive>> {
     Ok(drives)
 }
 
+/// Énumère de manière sécurisée tous les périphériques blocs amovibles présents sur Windows.
+#[cfg(target_os = "windows")]
+pub fn list_removable_drives() -> AppResult<Vec<RemovableDrive>> {
+    crate::backend::drive_windows::list_removable_drives()
+}
+
 /// Vérifie impérativement qu'un chemin de périphérique (`/dev/sdX`) est valide,
 /// existe dans la liste des disques amovibles autorisés et n'est pas en lecture seule.
+#[cfg(target_os = "linux")]
 pub fn validate_target_device(device_path: &str) -> AppResult<RemovableDrive> {
     let trimmed = device_path.trim();
     if !trimmed.starts_with("/dev/") || trimmed.contains("..") || trimmed.contains(' ') {
@@ -438,6 +465,12 @@ pub fn validate_target_device(device_path: &str) -> AppResult<RemovableDrive> {
     }
 
     Ok(matched)
+}
+
+/// Vérifie impérativement qu'un chemin de périphérique Windows (`\\.\PhysicalDriveN`) est valide et sûr.
+#[cfg(target_os = "windows")]
+pub fn validate_target_device(device_path: &str) -> AppResult<RemovableDrive> {
+    crate::backend::drive_windows::validate_target_device(device_path)
 }
 
 /// Retourne le chemin de la nième partition d'un disque bloc Linux.
@@ -476,6 +509,7 @@ mod tests {
         assert_eq!(partition_path_for_disk("/dev/mmcblk0", 1), "/dev/mmcblk0p1");
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn test_internal_nvme_rejected() {
         let nvme_root = LsblkDevice {
@@ -516,6 +550,7 @@ mod tests {
         assert!(!is_safe_removable_disk(&nvme_root));
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn test_usb_drive_accepted() {
         // Nom fictif : évite qu'un runner CI dont la racine est montée sur

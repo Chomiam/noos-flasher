@@ -7,6 +7,7 @@ AppDir/
 *.AppImage
 *.deb
 *.rpm
+*.exe
 
 # Fichiers temporaires et OS
 .DS_Store

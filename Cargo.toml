@@ -1,16 +1,15 @@
 [package]
 name = "noos-flasher"
-version = "0.2.0"
-edition = "2021"
-rust-version = "1.82"
+version = "0.3.0"
+edition = "2024"
+rust-version = "1.93"
 authors = ["Chomiam <chomiam@users.noreply.github.com>"]
-description = "Créateur de clés USB bootables Linux (DD) et Windows 10/11 UEFI avec studio de debloat, en GTK4 / Libadwaita"
+description = "Créateur de clés USB bootables Linux (DD) et Windows 10/11 UEFI avec Debloat Studio, en Rust / Iced (libcosmic)"
 license = "MIT"
 repository = "https://github.com/Chomiam/noos-flasher"
-homepage = "https://github.com/Chomiam/noos-flasher"
 readme = "README.md"
-keywords = ["gtk4", "libadwaita", "usb", "flasher", "windows"]
-categories = ["gui", "utility", "os::linux-apis"]
+keywords = ["iced", "libcosmic", "cosmic", "usb", "flasher", "windows"]
+categories = ["gui", "utility", "os::linux-apis", "os::windows-apis"]
 default-run = "noos-flasher"
 
 [[bin]]
@@ -18,17 +17,22 @@ name = "noos-flasher"
 path = "src/main.rs"
 
 [dependencies]
-gtk = { version = "0.9.6", package = "gtk4", features = ["v4_14"] }
-adw = { version = "0.7.2", package = "libadwaita", features = ["v1_5"] }
-glib = "0.20.9"
-tokio = { version = "1.44", features = ["rt", "process", "time", "macros", "io-util"] }
+libcosmic = { git = "https://github.com/pop-os/libcosmic.git", default-features = false, features = ["about", "multi-window", "tokio", "wgpu", "winit"] }
+rfd = { version = "0.15", default-features = false, features = ["tokio"] }
+tokio = { version = "1.45", features = ["rt", "rt-multi-thread", "process", "time", "macros", "io-util", "sync"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-thiserror = "2"
-anyhow = "1"
-walkdir = "2.4"
-nix = { version = "0.29", features = ["user", "fs"] }
-async-channel = "2.3"
+thiserror = "2.0"
+anyhow = "1.0"
+walkdir = "2.5"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libcosmic = { git = "https://github.com/pop-os/libcosmic.git", default-features = false, features = ["dbus-config", "wayland", "x11"] }
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal"] }
+nix = { version = "0.30", features = ["user", "fs"] }
+
+[target.'cfg(target_os = "windows")'.build-dependencies]
+winresource = "0.1"
 
 [profile.release]
 opt-level = 3
@@ -54,7 +58,7 @@ priority = "optional"
 # `ntfsprogs | ntfs-3g` satisfait donc la dépendance sur toutes les bases.
 # Arch et Fedora exposent bien deux paquets distincts, déclarés dans le
 # PKGBUILD et les métadonnées RPM.
-depends = "$auto, libgtk-4-1 (>= 4.14.0), libadwaita-1-0 (>= 1.5.0), parted, dosfstools, ntfs-3g, ntfsprogs | ntfs-3g, pkexec | policykit-1, 7zip | p7zip-full"
+depends = "$auto, libxkbcommon0, fontconfig, parted, dosfstools, ntfs-3g, ntfsprogs | ntfs-3g, pkexec | policykit-1, 7zip | p7zip-full"
 recommends = "wimtools, 7zip, libfuse3-3"
 assets = [
     ["target/release/noos-flasher", "usr/bin/", "755"],
@@ -91,8 +95,8 @@ assets = [
 ]
 
 [package.metadata.generate-rpm.requires]
-gtk4 = ">= 4.14"
-libadwaita = ">= 1.5"
+libxkbcommon = "*"
+fontconfig = "*"
 parted = "*"
 dosfstools = "*"
 ntfs-3g = "*"
